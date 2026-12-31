@@ -153,7 +153,7 @@ return function(writes, previews, exporting, masks, ai, mode, automatic)
                 local dialogs = import "LrDialogs"
                 if automatic then dialogs = { message = function() end } end
                 local reason, project
-                local build = "1.1.0"
+                local build = "1.2.0"
                 if mode == "project" then
                     if version() ~= "16.0.0" then dialogs.message("ReadyPhoto", "Unsupported Lightroom version."); return end
                     local confirm = require "Project"

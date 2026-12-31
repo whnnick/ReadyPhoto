@@ -1,3 +1,4 @@
+import {loadLooks,question,plan} from './refine.js'
 import {DatabaseSync} from 'node:sqlite'
 import {randomBytes} from 'node:crypto'
 import {lstatSync,readdirSync} from 'node:fs'
@@ -15,9 +16,10 @@ import {operationStatus} from './edits.js'
 import {outputName} from './export.js'
 
 const job=z.string().regex(/^[a-f0-9]{32}$/)
+const mode={professional:z.literal(true).optional(),allow_module_switch:z.boolean().optional()}
 export const queueInput=z.union([
-  z.strictObject({action:z.literal('start'),paths:z.array(z.string().min(1).max(2048)).min(1)}),
-  z.strictObject({action:z.literal('start'),all:z.literal(true)}),
+  z.strictObject({action:z.literal('start'),...mode,paths:z.array(z.string().min(1).max(2048)).min(1)}),
+  z.strictObject({action:z.literal('start'),...mode,all:z.literal(true)}),
   z.strictObject({action:z.literal('status'),job:job.optional(),offset:z.number().int().nonnegative().optional()}),
   z.strictObject({action:z.enum(['pause','resume','retry','cancel']),job})
 ])
@@ -38,7 +40,7 @@ export function tones(base:{exposure:number,shadows:number,highlights:number,con
 
 // A single durable queue per grant. Only the owning process runs Lightroom operations.
 // Commit intent before any mutation. An ambiguous write must never be replayed.
-export function queue(root:string,dir:string,task:z.infer<typeof queueInput>){
+export function queue(root:string,dir:string,task:z.infer<typeof queueInput>,images=false){
   check(root)
   const id=trust(root,dir)
   if(!id) return {status:'TRUST_REQUIRED'}
@@ -49,6 +51,7 @@ export function queue(root:string,dir:string,task:z.infer<typeof queueInput>){
   let running=false
   try{
     db.exec(`PRAGMA busy_timeout=2000;
+      CREATE TABLE IF NOT EXISTS visual(job TEXT PRIMARY KEY,allow INTEGER,profile TEXT);
       CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,state TEXT,pid INTEGER);
       CREATE TABLE IF NOT EXISTS items(job TEXT,n INTEGER,path TEXT,hash TEXT,state TEXT DEFAULT 'pending',
         error TEXT,op TEXT,output TEXT,checks TEXT,PRIMARY KEY(job,n));
@@ -69,7 +72,7 @@ export function queue(root:string,dir:string,task:z.infer<typeof queueInput>){
       const total=counts.reduce((s,r)=>s+Number(r.count),0)
       const rows=db.prepare('SELECT n,path,state,error,op,output,checks FROM items WHERE job=? ORDER BY n LIMIT 32 OFFSET ?').all(j.id,offset)
       const active=db.prepare("SELECT n,path FROM items WHERE job=? AND state IN ('pending','editing','exporting') ORDER BY n LIMIT 1").get(j.id)
-      return {status:'JOB_STATUS',job:j.id,state:j.state,total,counts:Object.fromEntries(counts.map(r=>[r.state,r.count])),
+      return {status:'JOB_STATUS',professional:!!db.prepare('SELECT 1 FROM visual WHERE job=?').get(j.id),job:j.id,state:j.state,total,counts:Object.fromEntries(counts.map(r=>[r.state,r.count])),
         current:active?.n,nextOffset:offset+rows.length<total?offset+rows.length:null,
         items:rows.map(({path,...r})=>({...r,name:basename(String(path))}))}
     }
@@ -84,7 +87,14 @@ export function queue(root:string,dir:string,task:z.infer<typeof queueInput>){
     if(last?.pid || (task.action==='start' && last && !['complete','cancelled'].includes(last.state)))
       return {status:'JOB_BUSY',job:last!.id}
     const key=task.action==='start'?token():task.job
+    const visual=task.action==='start'?(task.professional?{allow:Number(!!task.allow_module_switch),profile:''}:undefined):
+      db.prepare('SELECT allow,profile FROM visual WHERE job=?').get(key)
+    if(visual&&!images) return {status:'IMAGE_MODE_REQUIRED'}
+    const styles=visual?loadLooks(root,id):[]
+    const profile=digest(JSON.stringify(styles))
+    if(visual&&task.action!=='start'&&profile!==visual.profile) return {status:'STYLE_CHANGED'}
     if(task.action==='start'){
+      if(visual) db.prepare('INSERT INTO visual VALUES(?,?,?)').run(key,visual.allow,profile)
       const valid=(p:string)=>projectFolder(dir,p)&&!basename(p).startsWith('.')&&!/_final\.jpe?g$/i.test(p)
       const paths='paths' in task?task.paths:readdirSync(dir,{withFileTypes:true}).filter(f=>f.isFile()).map(f=>join(dir,f.name)).filter(valid).sort()
       if(!paths.length||!paths.every(valid)||new Set(paths.map(p=>p.normalize().toLowerCase())).size!==paths.length)
@@ -99,12 +109,12 @@ export function queue(root:string,dir:string,task:z.infer<typeof queueInput>){
     }
     db.exec('COMMIT')
     running=true
-    void run(db,root,dir,id,key,task.action!=='start')
-    return {status:'JOB_STARTED',job:key}
+    void run(db,root,dir,id,key,task.action!=='start',visual?{allow:!!visual.allow,styles}:undefined)
+    return {status:'JOB_STARTED',job:key,...(visual?{action:'Call refine_photo repeatedly for each frame until project_queue status is complete or attention.'}:{})}
   }finally{if(!running) db.close()}
 }
 
-async function run(db:DatabaseSync,root:string,dir:string,id:string,key:string,resuming:boolean){
+async function run(db:DatabaseSync,root:string,dir:string,id:string,key:string,resuming:boolean,visual?:{allow:boolean,styles:ReturnType<typeof loadLooks>}){
   const state=(item:Item,value:string,error:string|null=null,op:string|null=null)=>{
     db.prepare('UPDATE items SET state=?,error=?,op=? WHERE job=? AND n=?').run(value,error,op,key,item.n)
   }
@@ -161,8 +171,8 @@ async function run(db:DatabaseSync,root:string,dir:string,id:string,key:string,r
           (grant.batch?.index??1)!==index+1||(grant.batch?.total??1)!==group.length) return
         // Match the plug-in deadline windows. A longer deadline stalls discovery.
         const call=(op:Parameters<typeof probe>[2])=>probe(root,
-          typeof op==='object' && ('export' in op || !('operation_id' in op))?45000:20000,op,grant) as Promise<{
-          status:string,photoId?:string,masterId?:string,revision?:string,virtualCopy?:boolean,
+          typeof op==='object' && ('export' in op || 'ai' in op || !('operation_id' in op))?45000:20000,op,grant) as Promise<{
+          status:string,image?:Buffer,maskCount?:number,professional?:{groups?:{kind:string,exposure:number}[],panel?:Record<string,unknown>},photoId?:string,masterId?:string,revision?:string,virtualCopy?:boolean,
           develop?:Parameters<typeof tones>[0],quality?:ReturnType<typeof quality>,sha256?:string
         }>
         const p=await call('selection')
@@ -176,18 +186,76 @@ async function run(db:DatabaseSync,root:string,dir:string,id:string,key:string,r
           const pin={photo_id:copy.photoId,expected_revision:copy.revision}
           const before=await call(pin)
           if(!before.quality) throw Error(before.status)
-          const settings=tones(p.develop,before.quality)
-          const edit=token()
-          state(item,'editing',null,edit)
-          const changed=await call({...pin,operation_id:edit,settings})
-          if(changed.status!=='APPLIED'||!('revision' in changed)||!changed.revision) throw Error(changed.status)
-          const read=await call('selection')
-          if(!('photoId' in read)||read.photoId!==copy.photoId||read.revision!==changed.revision||!read.develop||
-            Object.entries(settings).some(([k,v])=>read.develop![k as keyof typeof settings]!==v)) throw Error('READBACK_FAILED')
-          pin.expected_revision=changed.revision
-          const after=await call(pin)
-          if(!after.quality||after.sha256===before.sha256) throw Error('PREVIEW_UNVERIFIED')
-          const checks=regression(before.quality,after.quality)
+          let checks:string[]
+          if(visual){
+            const valid=()=>{
+              current(grant,root)
+              return trust(root,dir)===id && db.prepare('SELECT state FROM jobs WHERE id=?').get(key)?.state!=='cancelled'
+            }
+            const ask=async(stage:'before'|'after'|'corrected',frame:typeof before,mask?:number)=>{
+              if(!frame.image||!valid()) throw Error('REVIEW_INTERRUPTED')
+              const reply=await question(key,id,{stage,index:item.n,name:basename(item.path),revision:pin.expected_revision,
+                quality:frame.quality,mask,...(stage==='before'?{...visual,develop:p.develop,maskCount:p.maskCount}:{checks})},frame.image,valid)
+              if(reply.action==='skip') throw Error('CLIENT_REVIEW')
+              if(!valid()) throw Error('REVIEW_INTERRUPTED')
+              return reply
+            }
+            const apply=async(change:{presetWire:string}|{ai:'subject'|'background'|'sky'}|
+                {adjustment:{type:'mask',index:number,exposure:number}}|
+                {gradient:'radial'|'linear'|'combined',points:number[],localExposure:number})=>{
+              if(!valid()) throw Error('REVIEW_INTERRUPTED')
+              const op=token()
+              state(item,'editing',null,op)
+              const changed=await call({...pin,operation_id:op,...change})
+              if(changed.status!=='APPLIED'||!changed.revision||changed.photoId!==pin.photo_id) throw Error(changed.status)
+              const read=await call('selection')
+              if(read.photoId!==pin.photo_id||!read.virtualCopy||read.revision!==changed.revision) throw Error('READBACK_FAILED')
+              pin.expected_revision=changed.revision
+              if('adjustment' in change&&read.professional?.groups?.[change.adjustment.index-1]?.exposure!==change.adjustment.exposure)
+                throw Error('MASK_READBACK_FAILED')
+              return read
+            }
+            const original=await ask('before',before)
+            if(original.action!=='edit') throw Error('INVALID_DECISION')
+            const edit=plan(visual.styles,original,visual.allow)
+            const styled=await apply({presetWire:edit.wire})
+            let mask:number|undefined
+            if(edit.ai){
+              const masked=await apply({ai:edit.ai.kind})
+              mask=masked.maskCount
+              if(!mask||styled.maskCount===undefined||mask!==styled.maskCount+1||masked.professional?.groups?.[mask-1]?.kind!=='ai')
+                throw Error('MASK_READBACK_FAILED')
+              await apply({adjustment:{type:'mask',index:mask,exposure:edit.ai.exposure}})
+            }
+            if(edit.gradient) await apply(edit.gradient)
+            let frame=await call(pin)
+            if(!frame.quality||frame.sha256===before.sha256) throw Error('PREVIEW_UNVERIFIED')
+            checks=regression(before.quality,frame.quality)
+            let final=await ask('after',frame,mask)
+            if(final.action==='correct'){
+              if(final.values) await apply({presetWire:plan([],final,false).wire})
+              if(mask&&final.maskExposure!==undefined) await apply({adjustment:{type:'mask',index:mask,exposure:final.maskExposure}})
+              const previous=frame.sha256
+              frame=await call(pin)
+              if(!frame.quality||frame.sha256===previous) throw Error('CORRECTION_UNVERIFIED')
+              checks=regression(before.quality,frame.quality)
+              final=await ask('corrected',frame,mask)
+            }
+            if(final.action!=='accept'||!valid()) throw Error('REVIEW_INTERRUPTED')
+          }else{
+            const settings=tones(p.develop,before.quality)
+            const edit=token()
+            state(item,'editing',null,edit)
+            const changed=await call({...pin,operation_id:edit,settings})
+            if(changed.status!=='APPLIED'||!('revision' in changed)||!changed.revision) throw Error(changed.status)
+            const read=await call('selection')
+            if(!('photoId' in read)||read.photoId!==copy.photoId||read.revision!==changed.revision||!read.develop||
+              Object.entries(settings).some(([k,v])=>read.develop![k as keyof typeof settings]!==v)) throw Error('READBACK_FAILED')
+            pin.expected_revision=changed.revision
+            const after=await call(pin)
+            if(!after.quality||after.sha256===before.sha256) throw Error('PREVIEW_UNVERIFIED')
+            checks=regression(before.quality,after.quality)
+          }
           db.prepare('UPDATE items SET checks=? WHERE job=? AND n=?').run(checks.join(','),key,item.n)
           const op=token()
           state(item,'exporting',null,op)
@@ -197,7 +265,7 @@ async function run(db:DatabaseSync,root:string,dir:string,id:string,key:string,r
         }catch(e){
           const code=e instanceof Error && /^[A-Z_]+$/.test(e.message)?e.message:'UNKNOWN'
           db.prepare("UPDATE items SET state='review',error=? WHERE job=? AND n=?").run(code,key,item.n)
-          if(['SESSION_CHANGED','TARGET_CHANGED','UNKNOWN','STALE_REVISION'].includes(code)) return
+          if(['REVIEW_INTERRUPTED','SESSION_CHANGED','TARGET_CHANGED','UNKNOWN','STALE_REVISION'].includes(code)) return
         }
         if(!active()) return
         current(grant,root)

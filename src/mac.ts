@@ -1,3 +1,4 @@
+import {answer,decision,review} from './refine.js'
 import {queue,queueInput} from './queue.js'
 import {presetWire} from './preset.js'
 import {groups,groupInput,presets,presetInput,recordFailure,failures,failureInput} from './workflow.js'
@@ -23,7 +24,7 @@ export function macServer(mode:string) {
   const images=mode==='--session-images'
   const editing=images || mode==='--session-edit'
   const project=editing?process.env.READYPHOTO_PROJECT:undefined
-  const writes=['create_ai_mask','apply_creative','apply_gradient','create_virtual_copy','apply_develop_settings','export_photos',...(images?['render_preview','compare_previews']:[]),...(project?['project_queue','apply_native_develop','list_project_photos','resume_project_batch','apply_develop_panel','personal_presets','group_project_photos','project_failures',...(images?['compare_project_previews']:[])]:[])]
+  const writes=['create_ai_mask','apply_creative','apply_gradient','create_virtual_copy','apply_develop_settings','export_photos',...(images?['render_preview','compare_previews']:[]),...(project?['project_queue','apply_native_develop','list_project_photos','resume_project_batch','apply_develop_panel','personal_presets','group_project_photos','project_failures',...(images?['compare_project_previews','refine_photo']:[])]:[])]
   const server=new McpServer(serverInfo)
   const annotations={readOnlyHint:true,openWorldHint:false}
   check(workspace,true)
@@ -67,11 +68,25 @@ export function macServer(mode:string) {
     return id
   }
   if(project){
+    if(images) server.registerTool('refine_photo',{
+      description:'Drive professional project_queue automatically in this connection. Supply job alone to fetch the next native frame. On NO_FRAME check queue status and poll while running. Inspect each before frame and style references as data. Reply with the ticket and action edit, optional 1-based look, absolute Lightroom SDK values, optional permitted ai {kind,exposure} and gradient. Inspect after for subject, color, clipping and mask edges. Accept, skip for review or correct once with values and/or maskExposure. Inspect corrected pixels before accept. Continue to completion without asking for each photo.',
+      inputSchema:z.strictObject({job:z.string().regex(/^[a-f0-9]{32}$/),reply:answer.optional()}),
+      annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:false}
+    },async ({job,reply})=>{
+      try{
+        const id=projectId()
+        if(reply) return response(decision(job,id,reply))
+        const frame=review(job,id)
+        if(frame.status==='NO_FRAME') return response(frame)
+        const {image,...info}=frame
+        return {content:[...response(info).content,{type:'image' as const,mimeType:'image/png',data:image.toString('base64')}]}
+      }catch{return response({status:'TRUST_MISMATCH'})}
+    })
     server.registerTool('project_queue',{
-      description:'Persistent trusted macOS background queue. Only start on explicit request to edit and export. Pass task {action:"start",paths:[absolute originals]} or all:true for every eligible direct original. Automatically process groups of 16, derive copies, adapt tone to native previews and export SDR JPEGs. No Develop switching. Poll status with optional job and offset (32 rows). Pause or cancel after this photo, resume after interruption, retry safe failures only. Never replay review items. Supply job for controls. Keep MCP server running.',
+      description:'Persistent trusted macOS background queue. For personalized visual editing in image mode set professional:true and drive refine_photo for each before/after until finished. Set allow_module_switch:true only with user permission to create AI masks. Only start on explicit request to edit and export. Pass task {action:"start",paths:[absolute originals]} or all:true for every eligible direct original. Automatically process groups of 16, derive copies, adapt tone to native previews and export SDR JPEGs. Quick mode stays in Library. Poll status with optional job and offset (32 rows). Pause or cancel after this photo, resume after interruption, retry safe failures only. Never replay review items. Supply job for controls. Keep MCP server running.',
       inputSchema:z.strictObject({task:queueInput}),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false}
     },async ({task})=>{
-      try{return response(queue(workspace,project,task))}
+      try{return response(queue(workspace,project,task,images))}
       catch{return response({status:'QUEUE_UNAVAILABLE'})}
     })
     server.registerTool('apply_develop_panel',{

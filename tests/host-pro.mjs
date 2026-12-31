@@ -60,7 +60,47 @@ try {
     return copy(p)
   }
   const bokeh=action==='blur'?'circle':/^blur-(blade|soapbubble|ring|anamorphic)$/.exec(action)?.[1]
-  if(action==='queue-continuous'){
+  if(action==='visual'){
+    // Manual visual decisions live only in the isolated fixture directory.
+    const dir=realpathSync(process.env.READYPHOTO_REVIEW)
+    assert.equal(join(root,dir.split('/').at(-2),dir.split('/').at(-1)),dir)
+    const paths=['ski.jpg','portrait.jpg'].map(f=>join(project,f))
+    const {job}=await call('project_queue',{task:{action:'start',paths,professional:true,allow_module_switch:true}},'JOB_STARTED')
+    for(let i=0;i<2400;i++){
+      await delay(400)
+      const result=await client.callTool({name:'refine_photo',arguments:{job}})
+      const frame=JSON.parse(result.content[0].text)
+      if(frame.status==='NO_FRAME'){
+        const r=await client.callTool({name:'project_queue',arguments:{task:{action:'status',job}}})
+        const report=JSON.parse(r.content[0].text)
+        if(report.state==='running') continue
+        console.log(report.state,report.items.map(row=>[row.n,row.state,row.error,row.checks]))
+        assert.equal(report.state,'complete')
+        assert.equal(report.counts.done,2)
+        for(const row of report.items){
+          const out=await call('get_operation',{operation_id:row.op},'EXPORTED')
+          const bytes=readFileSync(join(project,row.output))
+          assert.equal(digest(bytes),out.sha256)
+          const m=await sharp(bytes).metadata()
+          assert.deepEqual([m.width,m.height],[out.width,out.height])
+        }
+        console.log('visual verified two exports')
+        break
+      }
+      assert.equal(frame.status,'VISUAL_REVIEW')
+      assert.equal(session().catalog,catalog)
+      assert.equal(frame.name,paths[frame.index-1].split('/').pop())
+      const prefix=join(dir,frame.index+'-'+frame.stage)
+      const image=Buffer.from(result.content[1].data,'base64')
+      writeFileSync(prefix+'.png',image,{flag:'wx'})
+      await sharp(image).resize(640,640,{fit:'inside'}).png().toFile(prefix+'-small.png')
+      console.log(frame.index,frame.stage,frame.quality.p05,frame.quality.p50,frame.quality.p95,frame.checks,frame.mask,frame.styles?.length,frame.develop)
+      for(let n=0;n<1080&&!existsSync(prefix+'.json');n++) await delay(500)
+      const reply={...JSON.parse(readFileSync(prefix+'.json','utf8')),ticket:frame.ticket}
+      await call('refine_photo',{job,reply},'DECISION_ACCEPTED')
+      await call('refine_photo',{job,reply},'STALE_FRAME')
+    }
+  } else if(action==='queue-continuous'){
     const paths=Array.from({length:17},(_,i)=>join(project,'queue-continuous-'+i+'.jpg'))
     const {job}=await call('project_queue',{task:{action:'start',paths}},'JOB_STARTED')
     let report

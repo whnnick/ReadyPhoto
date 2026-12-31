@@ -84,3 +84,17 @@ test('a replaced trust grant cannot resume an old manifest',async t=>{
   assert.equal(run({action:'status'}).status,'NO_JOB')
   assert.equal(run({action:'resume',job}).status,'JOB_MISMATCH')
 })
+
+test('professional jobs require image mode and refuse a different profile on resume',async t=>{
+  const {root,dir,paths,run}=setup(t)
+  const {trust}=await import('../dist/trust.js')
+  const start={action:'start',professional:true,paths}
+  assert.equal(run(start).status,'IMAGE_MODE_REQUIRED')
+  const {job}=queue(root,dir,start,true)
+  assert.equal(run({action:'status'}).professional,true)
+  run({action:'pause',job})
+  await new Promise(r=>setTimeout(r,30))
+  assert.equal(run({action:'resume',job}).status,'IMAGE_MODE_REQUIRED')
+  writeFileSync(join(root,'style-'+trust(root,dir)+'.json'),JSON.stringify([{name:'changed',guide:'test',values:{Texture:6}}]),{mode:0o600})
+  assert.equal(queue(root,dir,{action:'resume',job},true).status,'STYLE_CHANGED')
+})

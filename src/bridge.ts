@@ -12,7 +12,7 @@ import { readPreview, type Preview } from './preview.js'
 import { colors,checkFixture, command, journal, type Delivery, type Edit } from './edits.js'
 
 import {panelKey} from './preset.js'
-export const version = '1.1.0'
+export const version = '1.2.0'
 export const lab = join(homedir(), '.readyphoto-m0')
 
 export function check(root: string, create = false) {
