@@ -1,5 +1,10 @@
 [English](CHANGELOG.md) · [首页](README.zh-CN.md)
 
+## 1.2.0 · macOS · 2027-01-01
+
+- [专业模式](docs/versions/v1.2/PRODUCT.zh-CN.md)支持项目风格、逐张显影、可选 AI 蒙版和渐变。保留快速队列。
+- 新增 refine_photo。每张图独立复检，可二次修正一次，复检通过才导出。图像模式项目共 25 个工具。收据 0.9.34。
+
 ## 1.1.0 · macOS · 2026-12-31
 
 - 新增 [project_queue](docs/versions/v1.1/PRODUCT.zh-CN.md)。按明确清单或目录自动分批，在工作副本上根据预览调整明暗，核验 SDR JPEG 导出。

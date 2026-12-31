@@ -1,5 +1,10 @@
 [简体中文](CHANGELOG.zh-CN.md) · [Home](README.md)
 
+## 1.2.0 · macOS · 2027-01-01
+
+- [Professional mode](docs/versions/v1.2/PRODUCT.md) adds project styles, individual Develop settings, optional AI masks and gradients. Quick mode remains available.
+- New refine_photo tool for per-photo visual review and one correction round. Export requires acceptance. Project image mode exposes 25 tools. Receipt 0.9.34.
+
 ## 1.1.0 · macOS · 2026-12-31
 
 - Add [project_queue](docs/versions/v1.1/PRODUCT.md) for automatic batches from a list or folder. Adapt tones on virtual copies using native previews and verify SDR JPEG deliveries.
