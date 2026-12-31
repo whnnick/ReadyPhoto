@@ -60,7 +60,26 @@ try {
     return copy(p)
   }
   const bokeh=action==='blur'?'circle':/^blur-(blade|soapbubble|ring|anamorphic)$/.exec(action)?.[1]
-  if(action==='queue'||action==='queue-resume'){
+  if(action==='queue-continuous'){
+    const paths=Array.from({length:17},(_,i)=>join(project,'queue-continuous-'+i+'.jpg'))
+    const {job}=await call('project_queue',{task:{action:'start',paths}},'JOB_STARTED')
+    let report
+    for(let i=0;i<600;i++){
+      await delay(1000)
+      report=await call('project_queue',{task:{action:'status',job}},'JOB_STATUS')
+      console.log(report.state,report.counts)
+      if(report.state!=='running') break
+    }
+    assert.equal(report.state,'complete')
+    assert.equal(report.counts.done,17)
+    assert.equal(session().catalog,catalog)
+    for(const [i,item] of report.items.entries()){
+      assert.equal(join(project,item.name),paths[i])
+      const receipt=await call('get_operation',{operation_id:item.op},'EXPORTED')
+      assert.equal(digest(readFileSync(join(project,item.output))),receipt.sha256)
+    }
+    console.log('continuous queue verified 17 deliveries')
+  } else if(action==='queue'||action==='queue-resume'){
     const paths='dark.jpg light.jpg ski.jpg hdr.jpg portrait.jpg phone.heic cold.heic range.heic test700.nef test1042.dng test647.arw eos.cr3 canon.cr2 lumix.rw2 olympus.orf fuji.raf queue-extra.jpg queue-last.jpg queue-bad.jpg'.split(' ').map(name=>join(project,name))
     const jobFile=join(root,'queue-test.json')
     const task=async task=>call('project_queue',{task},task.action==='status'?'JOB_STATUS':'JOB_STARTED')

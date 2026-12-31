@@ -1,5 +1,10 @@
 [English](CHANGELOG.md) · [首页](README.zh-CN.md)
 
+## 1.1.0 · macOS · 2026-12-31
+
+- 新增 [project_queue](docs/versions/v1.1/PRODUCT.zh-CN.md)。按明确清单或目录自动分批，在工作副本上根据预览调整明暗，核验 SDR JPEG 导出。
+- 持久保存进度，支持暂停、取消、续修、分页和安全失败重试。待核对写入不会自动重放。沿用长期项目授权，安装收据为 0.9.33。
+
 ## 1.0.0 · macOS · 2026-12-31
 
 - 首次公开源码和 Apple Silicon 安装套件。附安装校验、依赖材料与已知限制。

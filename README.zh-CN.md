@@ -4,24 +4,28 @@
 <h1 align="center">ReadyPhoto</h1>
 <p align="center">通过 MCP 让 AI 助手在本机的 Adobe Photoshop Lightroom Classic 中完成可回退的照片编辑。</p>
 
+[1.1 自动队列](docs/versions/v1.1/PRODUCT.zh-CN.md) · [1.1 黑盒验收](docs/versions/v1.1/ACCEPTANCE.zh-CN.md)
+
+**后台批量精修** · 长期授权后，在 Codex 中说「用 project_queue 精修此项目内所有原片，创建虚拟副本，逐张调整明暗、导出 SDR JPEG，报告进度和失败项」。清单不设固定张数上限，内部每批最多 16 张。需保持 MCP 服务运行。重启后可按任务 ID 续修，安全失败项可单独重试。冷启动可能短暂激活一次。
+
 [1.0 本地使用与隐私](docs/versions/v1.0/LOCAL.zh-CN.md) · [1.0 验收与发行条件](docs/versions/v1.0/LOCAL-ACCEPTANCE.zh-CN.md)
 
-[下载 macOS 安装套件](https://github.com/whnnick/ReadyPhoto/releases/tag/v1.0.0) · [更新日志](CHANGELOG.zh-CN.md) · [MIT](LICENSE)
+[下载 macOS 安装套件](https://github.com/whnnick/ReadyPhoto/releases/tag/v1.1.0) · [更新日志](CHANGELOG.zh-CN.md) · [MIT](LICENSE)
 
 ## 从这里开始
 
-**v1.0.0 · Apple Silicon · Lightroom Classic 16.0 实测**。用 Codex 或其他 STDIO MCP 客户端创建虚拟副本、调整显影、比较原生预览并导出 JPEG。ReadyPhoto 在本机运行，无需单独的 AI API Key。Windows 尚未验收。
+**v1.1.0 · Apple Silicon · Lightroom Classic 16.0 实测**。用 Codex 或其他 STDIO MCP 客户端创建虚拟副本、调整显影、比较原生预览并导出 JPEG。ReadyPhoto 在本机运行，无需单独的 AI API Key。Windows 尚未验收。
 
 > 这是独立社区项目。安装包没有 Apple 开发者签名或公证，macOS 可能阻止安装。Adobe 地区授权、分发及 AI 使用条件仍待确认。请先阅读[使用限制](docs/versions/v1.0/LOCAL.zh-CN.md)，确认适用权限后再使用。
 
-1. 从发布页下载 `ReadyPhoto-1.0.0-macOS-arm64.zip` 和 `SHA256SUMS`。在下载目录运行下方校验命令，确认显示 OK 后解压。
+1. 从发布页下载 `ReadyPhoto-1.1.0-macOS-arm64.zip` 和 `SHA256SUMS`。在下载目录运行下方校验命令，确认显示 OK 后解压。
 2. 退出 Lightroom Classic，首次安装打开 `ReadyPhoto-User.pkg`。保留整套文件用于维护。已安装旧版请先阅读下方升级说明。
 3. 已安装 Codex CLI 的用户可运行 `connect-codex.command`。首次建议选 1 只读。选 3 会允许客户端及其模型接收预览图。重启 Codex。
 4. 在 Lightroom「文件 → 增效工具管理器 → 添加」选择 `~/Library/Application Support/ReadyPhotoBeta/ReadyPhoto.lrplugin`。在隔离测试目录中单选一张 JPEG 副本，从「图库 → 增效工具额外信息」选择 `ReadyPhoto: read selected JPEG (30 min idle)`。
 5. 在 Codex 输入「用 ReadyPhoto 查看当前选片和曝光参数，不要修改照片」。确认连接后再按下文开启编辑或项目模式。
 
 ```sh
-grep '  ReadyPhoto-1.0.0-macOS-arm64.zip$' SHA256SUMS | shasum -a 256 -c -
+grep '  ReadyPhoto-1.1.0-macOS-arm64.zip$' SHA256SUMS | shasum -a 256 -c -
 ```
 
 ### 从源码验证
@@ -45,7 +49,7 @@ npm test
 
 指定副本派生、曲线、HSL、内置风格、蒙版曝光和 AI 选区、三版同点取样、目录筛选、批次续作、收藏夹及增益图 JPEG 双路径导出。
 
-1. 配套使用 1.0.0 服务与插件。仅在编辑或图像模式为 MCP 服务设置环境变量 `READYPHOTO_PROJECT`，值为已批准、已有且可写的项目目录绝对路径，不带末尾斜线，与会话目录同卷。重启客户端。默认仍为手选模式。旧版连接脚本不会自动配置项目目录。
+1. 配套使用 1.1.0 服务与插件。仅在编辑或图像模式为 MCP 服务设置环境变量 `READYPHOTO_PROJECT`，值为已批准、已有且可写的项目目录绝对路径，不带末尾斜线，与会话目录同卷。重启客户端。默认仍为手选模式。旧版连接脚本不会自动配置项目目录。
 2. 在 Codex 指定项目根目录直接下属的在线 JPEG。macOS 可信项目也支持部分 RAW 和 HEIC。调用 `open_project_photo`，唯一参数 `path` 为照片绝对路径。单图和批量请求均可按需启动标准位置的 Lightroom Classic。先完成当前任务，普通临时授权需先结束。收到 `CONFIRM_IN_LIGHTROOM` 仅表示等待确认。
 3. 仅在收到 `CONFIRM_IN_LIGHTROOM` 时，五分钟内在「图库 → 增效工具额外信息 → ReadyPhoto: confirm project JPEG」核对目录和文件。允许后原位导入缺失照片，切换到所有照片并选中母版。无需手动选片。导入会在当前目录留下记录，结束会话不会撤销导入。先用隔离目录及测试副本。
 4. 用 `get_selected_photos` 核对 `projectPhoto: true`、文件名、母版与修订，再建副本。仅应要求导出，项目会话优先使用原图所在目录，忽略 `READYPHOTO_OUTPUT`。重名进入独立批次子目录。遇到筛选、授权或导入结果不明时先核对图库，不自动重试。
@@ -60,7 +64,7 @@ npm test
 在图库模块按需调用单张或批量工具。`PROJECT_READY` 后核对选片与 `trustedProject`。`PROJECT_PENDING` 时检查启动或弹窗，不重复提交。文件夹或图库改变时停止。30 分钟空闲仅结束短期会话。下次请求可重新建立会话，不自动重放未完成的写入。在「图库 → 增效工具额外信息 → ReadyPhoto: revoke project trust」撤销，旧文件和导出不删除。
 
 
-**批量修图。** 在 Codex 中明确列出 2–8 张照片，长期授权项目最多 16 张。客户端用 `open_project_batch` 传入有序的绝对路径列表 `paths`。未设长期授权时通过图库菜单确认整份清单。先核对当前文件及 `batch.index`，逐张建副本、调整、预览和按需导出。将当前选片的 `catalog` 值作为 `expected_scope` 调用 `next_project_photo`。向前切换后旧授权失效，不自动返回上一张。最后一张返回 `BATCH_COMPLETE`，用结束菜单关闭会话。空闲 30 分钟后，长期授权可重新请求剩余文件，其他情况需重新确认。
+**手动分批。** 在 Codex 中明确列出 2–8 张照片，长期授权项目最多 16 张。客户端用 `open_project_batch` 传入有序的绝对路径列表 `paths`。未设长期授权时通过图库菜单确认整份清单。先核对当前文件及 `batch.index`，逐张建副本、调整、预览和按需导出。将当前选片的 `catalog` 值作为 `expected_scope` 调用 `next_project_photo`。向前切换后旧授权失效，不自动返回上一张。最后一张返回 `BATCH_COMPLETE`，用结束菜单关闭会话。空闲 30 分钟后，长期授权可重新请求剩余文件，其他情况需重新确认。
 **中断恢复。** 若服务在两张照片之间断开，重连后先读当前文件、批次序号、副本和修订。确认仍在同一授权后，用原操作 ID 和相同参数核对导出回执，再继续下一张。授权失效或状态不明时先检查已生成的文件。不要直接重跑整批。
 
 
@@ -70,7 +74,7 @@ npm test
 
 ## 项目状态
 
-**macOS 实测范围**。已验证 Lightroom 重启后批次续作、同名成片保护及新 Codex 会话的 23 个工具注册（项目图像模式）。原片需在线且未裁切，可信工作副本可裁剪。RAW、HEIC 和 HDR 仅限 macOS 独立版可信项目。AI 蒙版需明确允许临时切换模块，窗口可能短暂显示。
+**macOS 实测范围**。已验证 Lightroom 重启后批次续作、同名成片保护及新 Codex 会话的 24 个工具注册（项目图像模式）。原片需在线且未裁切，可信工作副本可裁剪。RAW、HEIC 和 HDR 仅限 macOS 独立版可信项目。AI 蒙版需明确允许临时切换模块，窗口可能短暂显示。
 
 [开源审查](docs/versions/v0.1/OPEN_SOURCE.zh-CN.md) · [发行材料与使用限制](docs/versions/v1.0/LOCAL.zh-CN.md)
 

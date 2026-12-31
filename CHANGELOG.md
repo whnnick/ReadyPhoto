@@ -1,5 +1,10 @@
 [简体中文](CHANGELOG.zh-CN.md) · [Home](README.md)
 
+## 1.1.0 · macOS · 2026-12-31
+
+- Add [project_queue](docs/versions/v1.1/PRODUCT.md) for automatic batches from a list or folder. Adapt tones on virtual copies using native previews and verify SDR JPEG deliveries.
+- Persist progress with pause, cancellation, resume, pagination and safe retries. Ambiguous writes require review. Retain existing trust. Installer receipt 0.9.33.
+
 ## 1.0.0 · macOS · 2026-12-31
 
 - First public source and Apple Silicon installation kit with checksums, dependency materials and known limits.

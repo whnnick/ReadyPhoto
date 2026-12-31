@@ -43,8 +43,11 @@ with ZipFile(output / (name + ".zip"), "x", ZIP_DEFLATED) as archive:
         add(archive, kit / filename, name + "/" + filename)
     for item in notices + [manifest]:
         add(archive, item, name + "/ThirdParty/" + item.name)
-    for filename in ("LOCAL.md", "LOCAL.zh-CN.md"):
-        add(archive, Path("docs/versions/v1.0") / filename, name + "/" + filename)
+    for group, files in (("v1.0", ("LOCAL", "LOCAL-ACCEPTANCE")), ("v1.1", ("PRODUCT", "ACCEPTANCE"))):
+        for doc in files:
+            for suffix in (".md", ".zh-CN.md"):
+                path = Path("docs/versions") / group / (doc + suffix)
+                add(archive, path, name + "/" + path.as_posix())
 
 with ZipFile(output / f"ReadyPhoto-{version}-libvips-sources.zip", "x") as archive:
     for item in inputs + [manifest]:
