@@ -1,0 +1,98 @@
+#!/bin/bash
+# macOS user packages only. Never modify client settings or Lightroom data.
+set -euo pipefail
+umask 077
+fail() { echo "ReadyPhoto: $*" >&2; exit 1; }
+action=${1:-}
+case "$action:$#" in
+  setup:2|doctor:2|uninstall:2|update:3) ;;
+  *) fail 'setup DIR | doctor DIR | update NEW_DIR CURRENT_DIR | uninstall DIR' ;;
+esac
+[[ $(uname -s) == Darwin && $(uname -m) == arm64 && $EUID != 0 ]] || fail 'Run as an Apple Silicon macOS user'
+here=$(cd "$(dirname "$0")" && pwd -P)
+location='Library/Application Support/ReadyPhotoBeta'
+dst="$HOME/$location"
+id=local.readyphoto.beta
+[[ ! -L "$dst" && $(cd "$HOME/Library/Application Support" && pwd -P) == "$HOME/Library/Application Support" ]] || fail 'Unsafe installation path'
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/ReadyPhoto-check.XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+inspect() {
+  local dir=$1 name=$2 expected core version
+  [[ -f "$dir/ReadyPhoto-User.pkg" && ! -L "$dir/ReadyPhoto-User.pkg" ]] || fail 'Missing package'
+  expected=$(awk '$2=="ReadyPhoto-User.pkg"{print $1}' "$dir/SHA256SUMS")
+  [[ $expected =~ ^[a-f0-9]{64}$ ]] || fail 'Invalid checksum entry'
+  cp "$dir/ReadyPhoto-User.pkg" "$scratch/$name.pkg"
+  [[ $(shasum -a 256 "$scratch/$name.pkg" | cut -d' ' -f1) == "$expected" ]] || fail 'Package checksum mismatch'
+  pkgutil --expand-full "$scratch/$name.pkg" "$scratch/$name"
+  core="$scratch/$name/Core.pkg"
+  [[ $(xmllint --xpath 'string(/pkg-info/@identifier)' "$core/PackageInfo") == "$id" &&
+     $(xmllint --xpath 'string(/pkg-info/@install-location)' "$core/PackageInfo") == "/$location" &&
+     ! -e "$core/Scripts" && -x "$core/Payload/readyphoto" && -f "$core/Payload/ReadyPhoto.lrplugin/Info.lua" ]] || fail 'Unexpected payload'
+  version=$(xmllint --xpath 'string(/pkg-info/@version)' "$core/PackageInfo")
+  [[ $version =~ ^0\.[0-9]+\.[0-9]+$ ]] || fail 'Unexpected version'
+  echo "$version" > "$scratch/$name.version"
+  codesign --verify --strict "$core/Payload/readyphoto"
+}
+matches() {
+  local name=$1 receipt
+  [[ -d "$dst" && ! -L "$dst" && -x "$dst/readyphoto" && -x "$dst/minimize" ]] || return 1
+  receipt=$(pkgutil --volume "$HOME" --pkg-info "$id" 2>/dev/null) || return 1
+  grep -Fxq "location: $location" <<< "$receipt" || return 1
+  grep -Fxq "version: $(cat "$scratch/$name.version")" <<< "$receipt" || return 1
+  find "$dst" ! -type d ! -type f -print > "$scratch/extra" || return 1
+  [[ ! -s "$scratch/extra" ]] || return 1
+  diff -qr -x .DS_Store "$scratch/$name/Core.pkg/Payload" "$dst" >/dev/null
+}
+install_checked() {
+  installer -pkg "$scratch/$1.pkg" -target CurrentUserHomeDirectory && matches "$1"
+}
+inspect "$2" next
+version=$(cat "$scratch/next.version")
+if [[ $action == doctor ]]; then
+  matches next || fail 'Missing installation or payload/receipt mismatch'
+  echo "Package $version verified"
+  if [[ -d '/Applications/Adobe Lightroom Classic/Adobe Lightroom Classic.app' ]]; then echo 'Lightroom: present'; else echo 'Lightroom: check location'; fi
+  if command -v codex >/dev/null && config=$(codex mcp get readyphoto --json 2>/dev/null); then
+    [[ $(plutil -extract transport.command raw - <<< "$config") == "$dst/readyphoto" &&
+       $(plutil -extract enabled raw - <<< "$config") == true ]] || fail 'Codex registration disabled or points elsewhere'
+    echo 'Codex: installed command enabled'
+  else
+    echo 'Codex: check registration'
+  fi
+  if [[ -f "$HOME/.readyphoto/trusted-project" ]]; then echo 'Project trust file: present'; fi
+  exit 0
+fi
+if pgrep -x 'Adobe Lightroom Classic' >/dev/null || pgrep -x readyphoto >/dev/null; then fail 'Quit Lightroom and ReadyPhoto first'; fi
+case "$action" in
+  setup)
+    if matches next; then echo 'Already installed'; exit 0; fi
+    if [[ -e "$dst" ]] || pkgutil --volume "$HOME" --pkg-info "$id" >/dev/null 2>&1; then fail 'Check existing installation before update'; fi
+    install_checked next || fail 'Setup incomplete. Inspect the installation before retrying'
+    ;;
+  update)
+    inspect "$3" current
+    matches current || fail 'Current installation differs from rollback package'
+    previous=$(cat "$scratch/current.version")
+    awk -F. -v old="$previous" 'BEGIN{split(old,a,"[.]")} {exit !($2>a[2] || ($2==a[2] && $3>a[3]))}' <<< "$version" || fail 'Expected a newer package'
+    if ! install_checked next; then
+      # Downgrades overlay files. Quarantine only additions matching the failed package.
+      for added in Notices.txt photo-analysis ReadyPhoto.lrplugin/Native.lua; do
+        if [[ ! -e "$scratch/current/Core.pkg/Payload/$added" &&
+              ! -L "$dst" && ! -L "$dst/ReadyPhoto.lrplugin" &&
+              -f "$dst/$added" && ! -L "$dst/$added" &&
+              -f "$scratch/next/Core.pkg/Payload/$added" && ! -L "$scratch/next/Core.pkg/Payload/$added" ]] &&
+           cmp -s "$dst/$added" "$scratch/next/Core.pkg/Payload/$added"; then
+          mv "$dst/$added" "$scratch/failed-${added##*/}"
+        fi
+      done
+      install_checked current || fail 'Rollback could not be verified. Retain both packages and inspect manually'
+      fail 'Update failed. Previous package restored and verified'
+    fi
+    ;;
+  uninstall)
+    matches next || fail 'Installation differs from supplied package'
+    bash "$here/uninstall-user.sh" "$scratch/next.pkg"
+    exit 0
+    ;;
+esac
+echo "Installed and verified $version"
