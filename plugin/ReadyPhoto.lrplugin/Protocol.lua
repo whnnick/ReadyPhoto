@@ -1,5 +1,5 @@
 local Digest = import "LrDigest"
-local build = "1.0.0"
+local build = "1.1.0"
 
 local function mac(key, data)
     local h = Digest.HMAC.init("SHA256", key)

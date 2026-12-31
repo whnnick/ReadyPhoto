@@ -1,3 +1,4 @@
+import {queue,queueInput} from './queue.js'
 import {presetWire} from './preset.js'
 import {groups,groupInput,presets,presetInput,recordFailure,failures,failureInput} from './workflow.js'
 import { resumeInput,remaining,compare,comparison,filters,inventory } from './studio.js'
@@ -22,7 +23,7 @@ export function macServer(mode:string) {
   const images=mode==='--session-images'
   const editing=images || mode==='--session-edit'
   const project=editing?process.env.READYPHOTO_PROJECT:undefined
-  const writes=['create_ai_mask','apply_creative','apply_gradient','create_virtual_copy','apply_develop_settings','export_photos',...(images?['render_preview','compare_previews']:[]),...(project?['apply_native_develop','list_project_photos','resume_project_batch','apply_develop_panel','personal_presets','group_project_photos','project_failures',...(images?['compare_project_previews']:[])]:[])]
+  const writes=['create_ai_mask','apply_creative','apply_gradient','create_virtual_copy','apply_develop_settings','export_photos',...(images?['render_preview','compare_previews']:[]),...(project?['project_queue','apply_native_develop','list_project_photos','resume_project_batch','apply_develop_panel','personal_presets','group_project_photos','project_failures',...(images?['compare_project_previews']:[])]:[])]
   const server=new McpServer(serverInfo)
   const annotations={readOnlyHint:true,openWorldHint:false}
   check(workspace,true)
@@ -66,6 +67,13 @@ export function macServer(mode:string) {
     return id
   }
   if(project){
+    server.registerTool('project_queue',{
+      description:'Persistent trusted macOS background queue. Only start on explicit request to edit and export. Pass task {action:"start",paths:[absolute originals]} or all:true for every eligible direct original. Automatically process groups of 16, derive copies, adapt tone to native previews and export SDR JPEGs. No Develop switching. Poll status with optional job and offset (32 rows). Pause or cancel after this photo, resume after interruption, retry safe failures only. Never replay review items. Supply job for controls. Keep MCP server running.',
+      inputSchema:z.strictObject({task:queueInput}),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false}
+    },async ({task})=>{
+      try{return response(queue(workspace,project,task))}
+      catch{return response({status:'QUEUE_UNAVAILABLE'})}
+    })
     server.registerTool('apply_develop_panel',{
       description:'Trusted working copy only. Absolute SDK settings from professional.panel, HSL and point curves. RAW Temperature 2000–50000 with Tint -150..150 or rendered IncrementalTemperature with IncrementalTint -100..100. For framing send all four normalized CropLeft/Top/Right/Bottom. Verify the revision, read back settings and render. Never assume a failed write rolled back.',
       inputSchema:copyInput.extend({values:z.record(z.string(),z.union([z.number(),z.array(z.number()).max(64)]))}),

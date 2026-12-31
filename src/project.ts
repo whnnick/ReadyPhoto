@@ -14,11 +14,12 @@ function launch() {
 }
 
 // The plug-in issues each session after confirmation or local trust verification.
-export async function requestProject(root:string,project:string,input:string|string[],isRunning=running,start=launch) {
+export async function requestProject(root:string,project:string,input:string|string[],isRunning=running,start=launch,expectedTrust?:string) {
   try {
     check(root)
     let id
     try {id=trust(root,project)} catch {return {status:'TRUST_MISMATCH'}}
+    if(expectedTrust && id!==expectedTrust) return {status:'TRUST_MISMATCH'}
     const paths=typeof input==='string'?[input]:input
     if(!paths.length || paths.length>(id?16:8) || new Set(paths.map(p=>p.normalize().toLowerCase())).size!==paths.length ||
       paths.some(p=>!projectFolder(project,p))) return {status:'INVALID_PROJECT_PATH'}

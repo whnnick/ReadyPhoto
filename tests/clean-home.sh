@@ -48,7 +48,7 @@ for(const configured of [false,true]){
     const names=(await client.listTools()).tools.map(t=>t.name)
     assert.ok(names.includes('render_preview'))
     assert.equal(names.includes('open_project_photo'),configured)
-    assert.equal(names.length,configured?23:12)
+    assert.equal(names.length,configured?24:12)
     console.log('Project configured:',configured,'tools:',names.length)
   } finally {await client.close()}
 }

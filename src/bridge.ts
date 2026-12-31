@@ -12,7 +12,7 @@ import { readPreview, type Preview } from './preview.js'
 import { colors,checkFixture, command, journal, type Delivery, type Edit } from './edits.js'
 
 import {panelKey} from './preset.js'
-export const version = '1.0.0'
+export const version = '1.1.0'
 export const lab = join(homedir(), '.readyphoto-m0')
 
 export function check(root: string, create = false) {
@@ -392,7 +392,7 @@ export async function probe(root=lab, timeout=4000, operation: Operation='status
           catch { receipt = 'VERIFY_FAILED' }
         } else if (host.startsWith('EXPORTED ')) throw Error()
         const result = exportReceipt(receipt,operation,grant)
-        if(grant?.trustId && grant.batch && !operation.hdr && result.status==='EXPORTED' && 'sha256' in result) {
+        if(grant?.trustId && !operation.hdr && result.status==='EXPORTED' && 'sha256' in result) {
           writeFileSync(join(root,'completed-'+operation.operation_id),
             digest([grant.trustId,grant.path,grant.hash,result.sha256].join('\n')),{flag:'wx',mode:0o600,flush:true})
         }

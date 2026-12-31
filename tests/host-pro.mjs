@@ -60,7 +60,65 @@ try {
     return copy(p)
   }
   const bokeh=action==='blur'?'circle':/^blur-(blade|soapbubble|ring|anamorphic)$/.exec(action)?.[1]
-  if(['auto','wb','denoise'].includes(action)||bokeh){
+  if(action==='queue'||action==='queue-resume'){
+    const paths='dark.jpg light.jpg ski.jpg hdr.jpg portrait.jpg phone.heic cold.heic range.heic test700.nef test1042.dng test647.arw eos.cr3 canon.cr2 lumix.rw2 olympus.orf fuji.raf queue-extra.jpg queue-last.jpg queue-bad.jpg'.split(' ').map(name=>join(project,name))
+    const jobFile=join(root,'queue-test.json')
+    const task=async task=>call('project_queue',{task},task.action==='status'?'JOB_STATUS':'JOB_STARTED')
+    const start=action==='queue'
+    const {job}=start?await task({action:'start',paths}):JSON.parse(readFileSync(jobFile,'utf8'))
+    assert.match(job,/^[0-9a-f]{32}$/)
+    if(start) writeFileSync(jobFile,JSON.stringify({job}),{flush:true})
+    else {
+      const interrupted=await task({action:'status',job})
+      assert.equal(interrupted.state,'interrupted')
+      assert.equal(interrupted.counts.done,16)
+      await task({action:'resume',job})
+    }
+    let last=''
+    async function poll(){
+      for(let n=0;n<2400;n++){
+        await delay(250)
+        const r=await client.callTool({name:'project_queue',arguments:{task:{action:'status',job}}})
+        const report=JSON.parse(r.content[0].text)
+        assert.equal(report.status,'JOB_STATUS')
+        const stamp=JSON.stringify([report.state,report.counts])
+        if(last!==stamp){
+          console.log(stamp,report.items.filter(i=>i.error).map(i=>[i.n,i.error]))
+          last=stamp
+        }
+        if(report.state!=='running'||(start&&report.counts.done===16)) return report
+      }
+      throw Error('queue timeout')
+    }
+    const report=await poll()
+    if(start){
+      assert.equal(report.counts.done,16)
+      assert.equal(session().catalog,catalog)
+      assert.ok(transport.pid>1)
+      process.kill(transport.pid,'SIGKILL')
+      console.log('isolated server interrupted after 16 verified exports')
+    }else{
+      assert.equal(report.state,'attention')
+      assert.deepEqual(report.counts,{done:18,failed:1})
+      assert.equal(report.items[18].name,'queue-bad.jpg')
+      assert.equal(readFileSync(paths[18],'utf8'),'damaged fixture')
+      writeFileSync(paths[18],readFileSync(paths[2]))
+      await task({action:'retry',job})
+      const final=await poll()
+      assert.equal(final.state,'complete')
+      assert.equal(final.counts.done,19)
+      assert.deepEqual(final.items.slice(0,18),report.items.slice(0,18))
+      assert.equal(new Set(final.items.map(i=>i.op)).size,19)
+      for(const item of final.items){
+        const out=readFileSync(join(project,item.output))
+        const receipt=await call('get_operation',{operation_id:item.op},'EXPORTED')
+        assert.equal(digest(out),receipt.sha256)
+        const meta=await sharp(out).metadata()
+        assert.deepEqual([meta.width,meta.height],[receipt.width,receipt.height])
+      }
+      console.log('queue verified 19 deliveries',final.items.filter(i=>i.checks).length,'quality flags')
+    }
+  } else if(['auto','wb','denoise'].includes(action)||bokeh){
     const work=await openCopy(action==='denoise'?'canon.cr2':'ski.jpg')
     const before=await render(work)
     const spec=action==='denoise'?{type:action,amount:35}:bokeh?{type:'blur',amount:35,bokeh}:{type:action}

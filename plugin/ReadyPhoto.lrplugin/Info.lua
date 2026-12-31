@@ -20,5 +20,5 @@ return {
         { title = "ReadyPhoto: allow lab mask copies and previews for 10 minutes", file = "StartMasks.lua" },
         { title = "ReadyPhoto: allow lab AI copies, Develop and previews for 10 minutes", file = "StartAI.lua" },
     },
-    VERSION = { major = 1, minor = 0, revision = 0, build = 32 },
+    VERSION = { major = 1, minor = 1, revision = 0, build = 33 },
 }
