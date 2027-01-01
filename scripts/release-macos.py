@@ -43,7 +43,7 @@ with ZipFile(output / (name + ".zip"), "x", ZIP_DEFLATED) as archive:
         add(archive, kit / filename, name + "/" + filename)
     for item in notices + [manifest]:
         add(archive, item, name + "/ThirdParty/" + item.name)
-    for group, files in (("v1.0", ("LOCAL", "LOCAL-ACCEPTANCE")), ("v1.1", ("PRODUCT", "ACCEPTANCE")), ("v1.2", ("PRODUCT", "ACCEPTANCE"))):
+    for group, files in (("v1.0", ("LOCAL", "LOCAL-ACCEPTANCE")), ("v1.1", ("PRODUCT", "ACCEPTANCE")), ("v1.2", ("PRODUCT", "ACCEPTANCE")), ("v1.3", ("PRODUCT", "ACCEPTANCE"))):
         for doc in files:
             for suffix in (".md", ".zh-CN.md"):
                 path = Path("docs/versions") / group / (doc + suffix)

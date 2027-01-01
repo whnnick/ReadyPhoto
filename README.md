@@ -4,32 +4,34 @@
 <h1 align="center">ReadyPhoto</h1>
 <p align="center">Reversible photo editing in Adobe Photoshop Lightroom Classic through a local MCP server.</p>
 
+[1.3 adaptive editing](docs/versions/v1.3/PRODUCT.md) · [Host acceptance](docs/versions/v1.3/ACCEPTANCE.md)
+
 [1.2 professional workflow](docs/versions/v1.2/PRODUCT.md) · [Host acceptance](docs/versions/v1.2/ACCEPTANCE.md)
 
-**Per-photo visual editing** · Enable image mode for a trusted project. Ask Codex to “Use the professional queue with my style. Allow temporary Develop switching for AI masks. Inspect each native render, correct if needed and export only after review.” Keep the same client session running. Previews, style names, guidance and settings may reach the client’s model. No private style files are bundled.
+**Adaptive editing by default in image mode** · Enable image mode for a trusted project. Ask Codex to “Use the professional queue with my style. Allow temporary Develop switching for AI masks. Inspect each native render, use multiple masks and correction rounds as needed and export only after review.” Keep the same client session running. Previews, style names, guidance and settings may reach the client’s model. No private style files are bundled.
 
 [1.1 automatic queue](docs/versions/v1.1/PRODUCT.md) · [1.1 acceptance](docs/versions/v1.1/ACCEPTANCE.md)
 
-**Quick background queue** · After granting persistent trust, ask Codex to “Use project_queue on every original in this folder. Edit tones on virtual copies, export SDR JPEGs and report progress and failures.” There is no fixed job size cap. Internal batches contain up to 16 photos. Keep the MCP server running. Resume by job ID after a restart or retry safe failures separately. Cold launch may briefly activate once.
+**Quick background queue** · After granting persistent trust, ask Codex to “Use project_queue with `professional:false` on every original in this folder. Edit tones on virtual copies, export SDR JPEGs and report progress and failures.” There is no fixed job size cap. Internal batches contain up to 16 photos. Keep the MCP server running. Resume by job ID after a restart or retry safe failures separately. Cold launch may briefly activate once.
 
 [1.0 local use and privacy](docs/versions/v1.0/LOCAL.md) · [1.0 acceptance and release gates](docs/versions/v1.0/LOCAL-ACCEPTANCE.md)
 
-[Download for macOS](https://github.com/whnnick/ReadyPhoto/releases/tag/v1.2.0) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
+[Download for macOS](https://github.com/whnnick/ReadyPhoto/releases/tag/v1.3.0) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
 
 ## Quick start
 
-**v1.2.0 · Tested on Apple Silicon with Lightroom Classic 16.0**. Use Codex or another STDIO MCP client to create virtual copies, adjust Develop settings, compare native previews and export JPEGs. ReadyPhoto runs locally without a separate AI API key. Windows is unverified.
+**v1.3.0 · Tested on Apple Silicon with Lightroom Classic 16.0**. Use Codex or another STDIO MCP client to create virtual copies, adjust Develop settings, compare native previews and export JPEGs. ReadyPhoto runs locally without a separate AI API key. Windows is unverified.
 
 > Independent community project. The installer has no Apple Developer ID signature or notarization. macOS may block installation. Adobe regional authorization, distribution and AI terms remain unconfirmed. Read the [usage limits](docs/versions/v1.0/LOCAL.md) and confirm applicable permissions before use.
 
-1. Download `ReadyPhoto-1.2.0-macOS-arm64.zip` and `SHA256SUMS` from the release. Run the check below in the download folder. Extract only after it reports OK.
+1. Download `ReadyPhoto-1.3.0-macOS-arm64.zip` and `SHA256SUMS` from the release. Run the check below in the download folder. Extract only after it reports OK.
 2. Quit Lightroom Classic. For a first install, open `ReadyPhoto-User.pkg`. Keep the whole kit for maintenance. For upgrades see the instructions below.
 3. If you have the Codex CLI, run `connect-codex.command`. Start with option 1 for read-only access. Option 3 allows the client and its model to receive previews. Restart Codex.
 4. In Lightroom, choose File → Plug-in Manager → Add and select `~/Library/Application Support/ReadyPhotoBeta/ReadyPhoto.lrplugin`. Select one copied JPEG in an isolated test catalog. Choose Library → Plug-in Extras → `ReadyPhoto: read selected JPEG (30 min idle)`.
 5. Ask Codex “Use ReadyPhoto to read the current selection and exposure without changing the photo.” Confirm the connection before enabling editing or project mode below.
 
 ```sh
-grep '  ReadyPhoto-1.2.0-macOS-arm64.zip$' SHA256SUMS | shasum -a 256 -c -
+grep '  ReadyPhoto-1.3.0-macOS-arm64.zip$' SHA256SUMS | shasum -a 256 -c -
 ```
 
 ### Verify from source
@@ -53,7 +55,7 @@ Trusted projects can use `apply_develop_panel` for white balance, detail, gradin
 
 Derive from a specific copy, adjust curves, HSL, built-in looks and mask exposure, create AI selections, sample three previews, filter a folder, resume batches, organize collections and export HDR and SDR JPEGs.
 
-1. Pair the 1.2.0 server and plug-in. Set the MCP server environment variable `READYPHOTO_PROJECT` only in edit or image mode. Use an approved absolute directory without a trailing slash, writable and on the session volume. Restart the client. Manual selection remains the default. The existing connection script does not set the project.
+1. Pair the 1.3.0 server and plug-in. Set the MCP server environment variable `READYPHOTO_PROJECT` only in edit or image mode. Use an approved absolute directory without a trailing slash, writable and on the session volume. Restart the client. Manual selection remains the default. The existing connection script does not set the project.
 2. Name an online JPEG directly in that folder. Trusted macOS projects also accept selected RAW and HEIC formats. Call `open_project_photo` with only its absolute `path`. Both single and batch requests can launch Lightroom Classic in the standard location. Finish current work and end any manual grant first. `CONFIRM_IN_LIGHTROOM` means approval is still pending.
 3. Only for `CONFIRM_IN_LIGHTROOM`, within five minutes use Library → Plug-in Extras → ReadyPhoto: confirm project JPEG. Check the catalog and file. Approval adds the photo in place if missing, switches to All Photographs and selects the master automatically. Ending a session does not undo an import. Start with an isolated catalog and a test copy.
 4. Check `projectPhoto: true`, filename, master and revision via `get_selected_photos` before creating a copy. Export only on request. Project grants deliver beside the source regardless of `READYPHOTO_OUTPUT`. Collisions use a separate batch subfolder. Inspect the catalog before retrying after filter issues, authorization failure or uncertain imports.

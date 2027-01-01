@@ -1,5 +1,10 @@
 [English](CHANGELOG.md) · [首页](README.zh-CN.md)
 
+## 1.3.0 · macOS · 2027-01-01
+
+- [自适应精修](docs/versions/v1.3/PRODUCT.zh-CN.md)成为项目图像模式新任务的默认选项。快速队列可指定 `professional:false`。
+- 允许多组 AI 蒙版与渐变，按本次新建索引调整曝光。修正后继续复检，接受后才导出。当前最多核验 64 组，含已有组。安装收据 0.9.35。
+
 ## 1.2.0 · macOS · 2027-01-01
 
 - [专业模式](docs/versions/v1.2/PRODUCT.zh-CN.md)支持项目风格、逐张显影、可选 AI 蒙版和渐变。保留快速队列。

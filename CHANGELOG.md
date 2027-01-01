@@ -1,5 +1,10 @@
 [简体中文](CHANGELOG.zh-CN.md) · [Home](README.md)
 
+## 1.3.0 · macOS · 2027-01-01
+
+- [Adaptive editing](docs/versions/v1.3/PRODUCT.md) is the default for new project image jobs. Use `professional:false` for quick mode.
+- Combine multiple AI masks and gradients and revise owned masks by index. Review successive corrections before approving export. Readback covers 64 groups including inherited masks. Receipt 0.9.35.
+
 ## 1.2.0 · macOS · 2027-01-01
 
 - [Professional mode](docs/versions/v1.2/PRODUCT.md) adds project styles, individual Develop settings, optional AI masks and gradients. Quick mode remains available.
