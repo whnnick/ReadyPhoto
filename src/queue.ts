@@ -1,4 +1,4 @@
-import {loadLooks,question,plan} from './refine.js'
+import {loadLooks,question,plan,type Owned} from './refine.js'
 import {DatabaseSync} from 'node:sqlite'
 import {randomBytes} from 'node:crypto'
 import {lstatSync,readdirSync} from 'node:fs'
@@ -16,7 +16,7 @@ import {operationStatus} from './edits.js'
 import {outputName} from './export.js'
 
 const job=z.string().regex(/^[a-f0-9]{32}$/)
-const mode={professional:z.literal(true).optional(),allow_module_switch:z.boolean().optional()}
+const mode={professional:z.boolean().optional(),allow_module_switch:z.boolean().optional()}
 export const queueInput=z.union([
   z.strictObject({action:z.literal('start'),...mode,paths:z.array(z.string().min(1).max(2048)).min(1)}),
   z.strictObject({action:z.literal('start'),...mode,all:z.literal(true)}),
@@ -87,7 +87,7 @@ export function queue(root:string,dir:string,task:z.infer<typeof queueInput>,ima
     if(last?.pid || (task.action==='start' && last && !['complete','cancelled'].includes(last.state)))
       return {status:'JOB_BUSY',job:last!.id}
     const key=task.action==='start'?token():task.job
-    const visual=task.action==='start'?(task.professional?{allow:Number(!!task.allow_module_switch),profile:''}:undefined):
+    const visual=task.action==='start'?((task.professional??images)?{allow:Number(!!task.allow_module_switch),profile:''}:undefined):
       db.prepare('SELECT allow,profile FROM visual WHERE job=?').get(key)
     if(visual&&!images) return {status:'IMAGE_MODE_REQUIRED'}
     const styles=visual?loadLooks(root,id):[]
@@ -172,7 +172,7 @@ async function run(db:DatabaseSync,root:string,dir:string,id:string,key:string,r
         // Match the plug-in deadline windows. A longer deadline stalls discovery.
         const call=(op:Parameters<typeof probe>[2])=>probe(root,
           typeof op==='object' && ('export' in op || 'ai' in op || !('operation_id' in op))?45000:20000,op,grant) as Promise<{
-          status:string,image?:Buffer,maskCount?:number,professional?:{groups?:{kind:string,exposure:number}[],panel?:Record<string,unknown>},photoId?:string,masterId?:string,revision?:string,virtualCopy?:boolean,
+          status:string,image?:Buffer,maskCount?:number,professional?:{groups?:Owned[],panel?:Record<string,unknown>},photoId?:string,masterId?:string,revision?:string,virtualCopy?:boolean,
           develop?:Parameters<typeof tones>[0],quality?:ReturnType<typeof quality>,sha256?:string
         }>
         const p=await call('selection')
@@ -186,16 +186,21 @@ async function run(db:DatabaseSync,root:string,dir:string,id:string,key:string,r
           const pin={photo_id:copy.photoId,expected_revision:copy.revision}
           const before=await call(pin)
           if(!before.quality) throw Error(before.status)
-          let checks:string[]
+          let checks:string[]=[]
           if(visual){
             const valid=()=>{
               current(grant,root)
               return trust(root,dir)===id && db.prepare('SELECT state FROM jobs WHERE id=?').get(key)?.state!=='cancelled'
             }
-            const ask=async(stage:'before'|'after'|'corrected',frame:typeof before,mask?:number)=>{
+            const masks:Owned[]=[]
+            let count=p.maskCount??0
+            let round=0
+            const ask=async(stage:'before'|'after'|'corrected',frame:typeof before)=>{
               if(!frame.image||!valid()) throw Error('REVIEW_INTERRUPTED')
               const reply=await question(key,id,{stage,index:item.n,name:basename(item.path),revision:pin.expected_revision,
-                quality:frame.quality,mask,...(stage==='before'?{...visual,develop:p.develop,maskCount:p.maskCount}:{checks})},frame.image,valid)
+                quality:frame.quality,round,masks,maskCount:count,allow:visual.allow,
+                mask:masks.filter(m=>m.kind==='ai').length===1?masks.find(m=>m.kind==='ai')?.index:undefined,
+                ...(stage==='before'?{styles:visual.styles,develop:p.develop}:{checks})},frame.image,valid)
               if(reply.action==='skip') throw Error('CLIENT_REVIEW')
               if(!valid()) throw Error('REVIEW_INTERRUPTED')
               return reply
@@ -211,37 +216,48 @@ async function run(db:DatabaseSync,root:string,dir:string,id:string,key:string,r
               const read=await call('selection')
               if(read.photoId!==pin.photo_id||!read.virtualCopy||read.revision!==changed.revision) throw Error('READBACK_FAILED')
               pin.expected_revision=changed.revision
+              const adding='ai' in change||'gradient' in change
+              if(read.maskCount!==count+Number(adding)) throw Error('MASK_READBACK_FAILED')
+              for(const prior of masks){
+                const current=read.professional?.groups?.[prior.index-1]
+                const exposure='adjustment' in change&&change.adjustment.index===prior.index?change.adjustment.exposure:prior.exposure
+                if(!current||current.kind!==prior.kind||current.name!==prior.name||current.exposure!==exposure)
+                  throw Error('MASK_READBACK_FAILED')
+              }
               if('adjustment' in change&&read.professional?.groups?.[change.adjustment.index-1]?.exposure!==change.adjustment.exposure)
                 throw Error('MASK_READBACK_FAILED')
               return read
             }
-            const original=await ask('before',before)
-            if(original.action!=='edit') throw Error('INVALID_DECISION')
-            const edit=plan(visual.styles,original,visual.allow)
-            const styled=await apply({presetWire:edit.wire})
-            let mask:number|undefined
-            if(edit.ai){
-              const masked=await apply({ai:edit.ai.kind})
-              mask=masked.maskCount
-              if(!mask||styled.maskCount===undefined||mask!==styled.maskCount+1||masked.professional?.groups?.[mask-1]?.kind!=='ai')
-                throw Error('MASK_READBACK_FAILED')
-              await apply({adjustment:{type:'mask',index:mask,exposure:edit.ai.exposure}})
-            }
-            if(edit.gradient) await apply(edit.gradient)
-            let frame=await call(pin)
-            if(!frame.quality||frame.sha256===before.sha256) throw Error('PREVIEW_UNVERIFIED')
-            checks=regression(before.quality,frame.quality)
-            let final=await ask('after',frame,mask)
-            if(final.action==='correct'){
-              if(final.values) await apply({presetWire:plan([],final,false).wire})
-              if(mask&&final.maskExposure!==undefined) await apply({adjustment:{type:'mask',index:mask,exposure:final.maskExposure}})
-              const previous=frame.sha256
-              frame=await call(pin)
-              if(!frame.quality||frame.sha256===previous) throw Error('CORRECTION_UNVERIFIED')
+            const seen=new Set([before.sha256])
+            let reply=await ask('before',before)
+            while(reply.action==='edit'||reply.action==='correct'){
+              const edit=plan(visual.styles,reply,visual.allow,masks,count)
+              if(edit.wire) await apply({presetWire:edit.wire})
+              for(const m of edit.masks){
+                if('index' in m){
+                  await apply({adjustment:{type:'mask',...m}})
+                  masks.find(o=>o.index===m.index)!.exposure=m.exposure
+                  continue
+                }
+                const ai='kind' in m
+                const added=await apply(ai?{ai:m.kind}:m)
+                const group=added.professional?.groups?.[count]
+                if(added.maskCount!==count+1||group?.index!==count+1||group.kind!==(ai?'ai':m.gradient)||
+                  (!ai&&group.exposure!==m.localExposure)) throw Error('MASK_READBACK_FAILED')
+                count++
+                if(ai){
+                  await apply({adjustment:{type:'mask',index:count,exposure:m.exposure}})
+                  group.exposure=m.exposure
+                }
+                masks.push(group)
+              }
+              const frame=await call(pin)
+              if(!frame.quality||!frame.sha256||seen.has(frame.sha256)) throw Error('PREVIEW_UNVERIFIED')
+              seen.add(frame.sha256)
               checks=regression(before.quality,frame.quality)
-              final=await ask('corrected',frame,mask)
+              reply=await ask(++round===1?'after':'corrected',frame)
             }
-            if(final.action!=='accept'||!valid()) throw Error('REVIEW_INTERRUPTED')
+            if(!round||reply.action!=='accept'||!valid()) throw Error('REVIEW_INTERRUPTED')
           }else{
             const settings=tones(p.develop,before.quality)
             const edit=token()

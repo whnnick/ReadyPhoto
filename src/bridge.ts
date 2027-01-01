@@ -12,7 +12,7 @@ import { readPreview, type Preview } from './preview.js'
 import { colors,checkFixture, command, journal, type Delivery, type Edit } from './edits.js'
 
 import {panelKey} from './preset.js'
-export const version = '1.2.0'
+export const version = '1.3.0'
 export const lab = join(homedir(), '.readyphoto-m0')
 
 export function check(root: string, create = false) {
@@ -123,7 +123,7 @@ function parseSelection(payload: string) {
   const gradients:{kind:string,maskId:string,localExposure:number}[]=[]
   if(local!==-1) {
     const parts=values.splice(local).slice(1)
-    if(local!==11 || parts.length%3 || parts.length>72) throw Error()
+    if(local!==11 || parts.length%3 || parts.length>192) throw Error()
     for(let i=0;i<parts.length;i+=3) {
       const [kind,maskId,ev]=parts.slice(i,i+3)
       if(!['linear','radial','combined'].includes(kind) || !/^[a-f0-9]{32}$/.test(maskId) ||

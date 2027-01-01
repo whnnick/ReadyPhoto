@@ -90,7 +90,7 @@ test('professional jobs require image mode and refuse a different profile on res
   const {trust}=await import('../dist/trust.js')
   const start={action:'start',professional:true,paths}
   assert.equal(run(start).status,'IMAGE_MODE_REQUIRED')
-  const {job}=queue(root,dir,start,true)
+  const {job}=queue(root,dir,{action:"start",paths},true)
   assert.equal(run({action:'status'}).professional,true)
   run({action:'pause',job})
   await new Promise(r=>setTimeout(r,30))

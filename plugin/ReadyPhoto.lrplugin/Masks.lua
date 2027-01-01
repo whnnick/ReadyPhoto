@@ -97,9 +97,7 @@ local function gradient(settings, op, tail, managed, digest)
         return {MaskGroupBasedCorrections=groups}, nil, key, managed[key].kind
     end
     if key ~= "linear" and key ~= "radial" and key ~= "combined" then return end
-    local count = 0
-    for _ in pairs(managed) do count = count + 1 end
-    if count >= 24 then return end
+    if #groups >= 64 then return end
     local geometry,feather,angle=coords:match("^(.*) f (%d+) (%-?%d+)$")
     if geometry then
         feather,angle=tonumber(feather),tonumber(angle)

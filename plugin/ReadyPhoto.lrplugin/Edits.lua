@@ -267,15 +267,16 @@ return function(catalog, sources, session, maskMode, transition, workspace, gran
         if masks or custom then
             -- The first read can echo submitted settings before Lightroom assigns IDs.
             local tasks = import "LrTasks"
-            for i = 1, 20 do
+            for i = 1, 120 do
                 if not after or after.uuid ~= s.uuid or after.id ~= id then return "VERIFY_FAILED" end
                 if not valid() then return "UNKNOWN" end
                 tasks.sleep(0.05)
                 text, after = selection()
                 if not added then break end
                 local actual = after and after.settings.MaskGroupBasedCorrections
-                if actual and (custom or masks).complete(changes.MaskGroupBasedCorrections[added], actual[added], custom) then break end
-                if i == 20 then return "VERIFY_FAILED" end
+                if actual and (custom or masks).complete(changes.MaskGroupBasedCorrections[added], actual[added], custom)
+                    and after.fingerprint == digest(s.settings) then break end
+                if i == 120 then return "VERIFY_FAILED" end
             end
         end
         if not after or after.uuid ~= s.uuid or after.id ~= id or after.path ~= s.path

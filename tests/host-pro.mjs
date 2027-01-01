@@ -60,12 +60,13 @@ try {
     return copy(p)
   }
   const bokeh=action==='blur'?'circle':/^blur-(blade|soapbubble|ring|anamorphic)$/.exec(action)?.[1]
-  if(action==='visual'){
+  if(action==='visual'||action==='adaptive'){
     // Manual visual decisions live only in the isolated fixture directory.
     const dir=realpathSync(process.env.READYPHOTO_REVIEW)
     assert.equal(join(root,dir.split('/').at(-2),dir.split('/').at(-1)),dir)
-    const paths=['ski.jpg','portrait.jpg'].map(f=>join(project,f))
-    const {job}=await call('project_queue',{task:{action:'start',paths,professional:true,allow_module_switch:true}},'JOB_STARTED')
+    const paths=(action==='adaptive'?['ski.jpg']:['ski.jpg','portrait.jpg']).map(f=>join(project,f))
+    const {job}=await call('project_queue',{task:{action:'start',paths,allow_module_switch:true}},'JOB_STARTED')
+    let verified=false
     for(let i=0;i<2400;i++){
       await delay(400)
       const result=await client.callTool({name:'refine_photo',arguments:{job}})
@@ -76,7 +77,7 @@ try {
         if(report.state==='running') continue
         console.log(report.state,report.items.map(row=>[row.n,row.state,row.error,row.checks]))
         assert.equal(report.state,'complete')
-        assert.equal(report.counts.done,2)
+        assert.equal(report.counts.done,paths.length)
         for(const row of report.items){
           const out=await call('get_operation',{operation_id:row.op},'EXPORTED')
           const bytes=readFileSync(join(project,row.output))
@@ -84,25 +85,34 @@ try {
           const m=await sharp(bytes).metadata()
           assert.deepEqual([m.width,m.height],[out.width,out.height])
         }
-        console.log('visual verified two exports')
+        verified=true
+        console.log('visual verified',action,paths.length)
         break
       }
       assert.equal(frame.status,'VISUAL_REVIEW')
       assert.equal(session().catalog,catalog)
       assert.equal(frame.name,paths[frame.index-1].split('/').pop())
-      const prefix=join(dir,frame.index+'-'+frame.stage)
+      const prefix=join(dir,frame.index+'-'+frame.stage+(frame.stage==='corrected'?'-'+frame.round:''))
+      console.log('adaptive',frame.round,frame.masks.map(m=>[m.index,m.kind,m.exposure]))
       const image=Buffer.from(result.content[1].data,'base64')
       writeFileSync(prefix+'.png',image,{flag:'wx'})
       await sharp(image).resize(640,640,{fit:'inside'}).png().toFile(prefix+'-small.png')
       console.log(frame.index,frame.stage,frame.quality.p05,frame.quality.p50,frame.quality.p95,frame.checks,frame.mask,frame.styles?.length,frame.develop)
       for(let n=0;n<1080&&!existsSync(prefix+'.json');n++) await delay(500)
       const reply={...JSON.parse(readFileSync(prefix+'.json','utf8')),ticket:frame.ticket}
+      if(action==='adaptive'&&reply.action==='accept'){
+        assert.ok(frame.round>=3)
+        assert.ok(frame.masks.filter(m=>m.kind==='ai').length>=2)
+        assert.ok(frame.masks.filter(m=>m.kind!=='ai').length>=2)
+        assert.equal(new Set(frame.masks.map(m=>m.index)).size,frame.masks.length)
+      }
       await call('refine_photo',{job,reply},'DECISION_ACCEPTED')
       await call('refine_photo',{job,reply},'STALE_FRAME')
     }
+    assert.ok(verified)
   } else if(action==='queue-continuous'){
     const paths=Array.from({length:17},(_,i)=>join(project,'queue-continuous-'+i+'.jpg'))
-    const {job}=await call('project_queue',{task:{action:'start',paths}},'JOB_STARTED')
+    const {job}=await call('project_queue',{task:{action:'start',paths,professional:false}},'JOB_STARTED')
     let report
     for(let i=0;i<600;i++){
       await delay(1000)
@@ -124,7 +134,7 @@ try {
     const jobFile=join(root,'queue-test.json')
     const task=async task=>call('project_queue',{task},task.action==='status'?'JOB_STATUS':'JOB_STARTED')
     const start=action==='queue'
-    const {job}=start?await task({action:'start',paths}):JSON.parse(readFileSync(jobFile,'utf8'))
+    const {job}=start?await task({action:'start',paths,professional:false}):JSON.parse(readFileSync(jobFile,'utf8'))
     assert.match(job,/^[0-9a-f]{32}$/)
     if(start) writeFileSync(jobFile,JSON.stringify({job}),{flush:true})
     else {

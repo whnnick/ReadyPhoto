@@ -25,8 +25,29 @@ test('only a newly created AI mask is adjustable and a corrected frame must be r
     const pending=question(job,id,{stage},Buffer.from('frame'),()=>true)
     const {ticket}=review(job,id)
     assert.equal(decision(job,id,{ticket,action:'correct',maskExposure:.1}).status,'INVALID_DECISION')
-    if(stage==='corrected') assert.equal(decision(job,id,{ticket,action:'correct',values:{Texture:5}}).status,'INVALID_DECISION')
     assert.equal(decision(job,id,{ticket,action:'accept'}).status,'DECISION_ACCEPTED')
     assert.equal((await pending).action,'accept')
   }
+})
+
+test('adaptive edits validate the whole mask list, protect inherited masks and support repeated review',async()=>{
+  const job='c'.repeat(32),id='project'
+  for(let round=1;round<=5;round++){
+    const pending=question(job,id,{stage:'corrected',round,maskCount:63,masks:[{index:63,kind:'ai',exposure:.2}]},Buffer.from('preview'),()=>true)
+    const {ticket}=review(job,id)
+    const send=masks=>decision(job,id,{ticket,action:'correct',masks}).status
+    const g={gradient:'radial',points:[10,20,30,40],localExposure:.1}
+    for(const list of [[],[g,{index:62,exposure:.1}],[g,g],[{...g,points:[1,1]}],
+      [{kind:'sky',exposure:.2}],[{index:63,exposure:.2}],[{index:63,exposure:.1},{index:63,exposure:.3}]])
+      assert.equal(send(list),'INVALID_DECISION')
+    assert.equal(send([g,{index:63,exposure:.1}]),'DECISION_ACCEPTED')
+    assert.equal((await pending).masks.length,2)
+  }
+})
+test('multiple permitted AI and gradient masks can be planned without global edits',()=>{
+  const masks=[{kind:'subject',exposure:.1},{kind:'sky',exposure:-.1},
+    ...Array.from({length:30},(_,i)=>({gradient:'linear',points:[0,i,0,i+1],localExposure:.1}))]
+  assert.equal(plan([],{masks},true).masks.length,32)
+  assert.throws(()=>plan([],{masks},false))
+  assert.throws(()=>plan([],{masks},true,[],33))
 })
